@@ -108,9 +108,18 @@ describe('التحكم في الجوال', { timeout: 10 * 60 * 1000 }, () => {
     assert.equal((await walkHint()).strip, false, 'شريط الأرض ظاهر والنظر إلى اتجاه السير');
     await stick(1, 0);
     const a = await state();
-    await steps(30); // ثانية
+    // الدوران في ثانية بزمن الإطارات وحده: يُقاس في تقييم واحد، فلا إطار حقيقي بين القراءتين (كان يزيد الدوران تحت الضغط)
+    const turned = await page.evaluate(() => {
+      const { player, step } = window.__umrah;
+      const y = player.yaw;
+      for (let i = 0; i < 30; i++) step(1 / 30);
+      return y - player.yaw;
+    });
+    // يرفع إبهامه قبل القراءات التالية، فلا تدير الإطارات الحقيقية بينها شيئًا
+    await release();
     const b = await state();
-    assert.ok(Math.abs(a.yaw - b.yaw - STEER_RATE) < 0.12, `دار ${(a.yaw - b.yaw).toFixed(2)} راديان في ثانية`);
+    assert.ok(Math.abs(turned - STEER_RATE) < 0.12, `دار ${turned.toFixed(2)} راديان في ثانية`);
+    assert.ok(Math.abs(a.yaw - b.yaw - STEER_RATE) < 0.5, `دار ${(a.yaw - b.yaw).toFixed(2)} راديان في ثانية`);
     assert.ok(Math.hypot(b.x - a.x, b.z - a.z) < 0.05, 'تحرّك وهو يدور في مكانه');
     assert.ok(Math.abs(wrap(b.view - a.view)) < 1e-6, 'العصا غيّرت اتجاه النظر');
     // ما يُري اتجاه السير: شريط الأسهم على الأرض، والمؤشر داخل ✓ (السير عن يمين النظر)
@@ -119,8 +128,7 @@ describe('التحكم في الجوال', { timeout: 10 * 60 * 1000 }, () => {
     assert.ok(Math.abs(hint.pointer - b.head) < 0.02 && hint.pointer > 1.5, `مؤشر اتجاه السير ${hint.pointer}`);
     assert.equal(await lookOff(), true, '✓ لم يمتلئ واتجاه السير يخالف النظر');
     // إلى الأمام واليسار: يمشي ويدور يسارًا، والنظر على حاله
-    await touch('touchMove', thumbAt(-0.7, 0.7));
-    await D.frames(1);
+    await stick(-0.7, 0.7);
     await steps(30);
     const c = await state();
     await release();
@@ -493,7 +501,11 @@ describe('التحكم في الجوال', { timeout: 10 * 60 * 1000 }, () => {
       hud.setAction('اذهبي إلى المشعر الحرام', false);
       hud.setCard({ title: 'إلى بداية الطواف', text: document.getElementById('cardText').textContent.repeat(2) || 'نص '.repeat(120), say: 'اللَّهُمَّ افْتَحْ لِي أَبْوَابَ رَحْمَتِكَ' });
     });
+    // في النمطين: الكامل، و«تمشي حيث تنظر» (بلا سهمين ولا ✓)
+    const ARROWS = ['turnLBtn', 'lookReset', 'turnRBtn'];
+    for (const simple of [false, true])
     for (const [w, h] of sizes) {
+      await page.evaluate((on) => window.__umrah.modes.setSimple(on), simple);
       await page.setViewportSize({ width: w, height: h });
       await D.frames(3);
       const r = await page.evaluate(() => {
@@ -506,7 +518,11 @@ describe('التحكم في الجوال', { timeout: 10 * 60 * 1000 }, () => {
         return { buttons: ['turnLBtn', 'lookReset', 'turnRBtn', 'autoWalkBtn', 'jogBtn', 'menuBtn'].map(box), joy: box('joy'), action: css('action'), card: css('card'), W: innerWidth, H: innerHeight };
       });
       const hit = (a, b) => a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5;
-      const at = `${w}×${h}`;
+      const at = `${w}×${h}${simple ? ' (نمط بسيط)' : ''}`;
+      if (simple) {
+        for (const b of r.buttons.filter((b) => ARROWS.includes(b.id))) assert.ok(b.w === 0 && b.h === 0, `${at}: ${b.id} ظاهر في النمط البسيط`);
+        r.buttons = r.buttons.filter((b) => !ARROWS.includes(b.id));
+      }
       assert.ok(r.action.visible, `${at}: لا زر ذهبي`);
       for (const b of r.buttons) {
         assert.ok(b.w >= 44 && b.h >= 44, `${at}: الزر ${b.id} ${b.w.toFixed(0)}×${b.h.toFixed(0)} أصغر من 44`);
@@ -518,6 +534,7 @@ describe('التحكم في الجوال', { timeout: 10 * 60 * 1000 }, () => {
       // أزرار الجوال والعصا لا تغطي بطاقة التعليمات
       for (const b of [...r.buttons.filter((b) => b.id !== 'menuBtn'), r.joy]) assert.ok(!hit(b, r.card), `${at}: ${b.id} فوق البطاقة`);
     }
+    await page.evaluate(() => window.__umrah.modes.setSimple(false));
     await page.setViewportSize({ width: 390, height: 844 });
     await D.frames(3);
     assert.deepEqual(errors, [], 'أخطاء في وحدة التحكم');
@@ -579,6 +596,132 @@ describe('رحلة كاملة بوسيلة مشي واحدة والزر الذه
     }
     return seen;
   };
+
+  // «تمشي حيث تنظر»: اتجاه واحد للسير والنظر، كألعاب مثل ماين كرافت. اختيار إضافي من القائمة، والنمط الكامل هو الافتراضي
+  test('النمط البسيط: السحب يدير اللاعب كله، والعصا تمشي حيث تنظر وجانبًا، والكاميرا لا تتحرك وحدها، و«مشي مستمر» يؤدي العمرة', async () => {
+    const { browser, page, errors, driver: D } = await openPage('mobile');
+    try {
+      await D.start();
+      await page.evaluate(() => (document.getElementById('coach').hidden = true));
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type, ...pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+      const st = () =>
+        page.evaluate(() => {
+          const { player, game, hud } = window.__umrah;
+          const p = player.getPos();
+          return { x: p.x, z: p.z, yaw: player.yaw, head: player.head, view: player.headingYaw(), stage: game.stage, action: hud.model.action, speed: player.speed };
+        });
+      const steps = (n) => page.evaluate((n) => { for (let i = 0; i < n; i++) window.__umrah.step(1 / 30); }, n);
+      const T = { x: 100, y: 620, id: 0 };
+      const stick = async (x, y) => {
+        await touch('touchStart', T);
+        await touch('touchMove', { ...T, x: T.x + x * 46, y: T.y - y * 46 });
+        await D.frames(1);
+      };
+      const release = async () => (await touch('touchEnd'), await D.frames(1));
+      const dirOf = (yaw) => [-Math.sin(yaw), -Math.cos(yaw)];
+      const cos = (a, b) => (a[0] * b[0] + a[1] * b[1]) / (Math.hypot(...a) * Math.hypot(...b));
+      // الافتراضي النمط الكامل. ويُختار من القائمة، ويُحفظ
+      assert.equal(await page.evaluate(() => window.__umrah.modes.simple), false, 'النمط البسيط مفعّل افتراضيًا');
+      assert.equal(await page.isVisible('#turnLBtn'), true);
+      await page.tap('#menuBtn');
+      assert.equal(await page.isVisible('#menu label:has(input[data-opt="guide"])'), true);
+      await page.tap('#menu label:has(input[data-opt="simple"])');
+      assert.equal(await page.isVisible('#menu label:has(input[data-opt="guide"])'), false, '«المشي الموجّه» ظاهر في النمط البسيط ولا عمل له فيه');
+      await page.tap('#menuClose');
+      assert.deepEqual(
+        await page.evaluate(() => [window.__umrah.modes.simple, localStorage.getItem('umrah.simple'), document.body.classList.contains('simple-ctl')]),
+        [true, '1', true],
+      );
+      for (const id of ['#turnLBtn', '#lookReset', '#turnRBtn']) assert.equal(await page.isVisible(id), false, `${id} ظاهر في النمط البسيط`);
+      assert.equal(await page.isVisible('#autoWalkBtn'), true);
+      // السحب يدير اللاعب كله: النظر والسير معًا، والتفات الرأس صفر
+      await page.evaluate(() => (window.__umrah.player.teleport(-30, 30, 1, 0), window.__umrah.step(1 / 30)));
+      const a = await st();
+      await touch('touchStart', { x: 330, y: 470, id: 1 });
+      for (let i = 1; i <= 2; i++) await touch('touchMove', { x: 330 - (0.6 / 0.0058) * (i / 2), y: 470, id: 1 });
+      await touch('touchEnd');
+      await D.frames(2);
+      const b = await st();
+      assert.ok(Math.abs(b.yaw - a.yaw - 0.6) < 0.03 && b.head === 0, `السحب: الجسم ${(b.yaw - a.yaw).toFixed(2)} والرأس ${b.head}`);
+      // العصا إلى الأمام: حيث ينظر. وإلى اليمين: جانبًا، والنظر ثابت
+      await stick(0.1, 1); // ميل جانبي صغير لا يمشي جانبًا
+      await steps(30);
+      const c = await st();
+      await release();
+      assert.ok(cos([c.x - b.x, c.z - b.z], dirOf(b.yaw)) > 0.9999, 'العصا إلى الأمام لا تمشي حيث ينظر');
+      const c0 = await st(); // بعد رفع الإبهام: الإطارات الحقيقية بينهما قد تمشي قليلًا إلى الأمام
+      await stick(1, 0);
+      const c1 = await st();
+      await steps(30);
+      const d = await st();
+      await release();
+      const right = [Math.cos(c.yaw), -Math.sin(c.yaw)];
+      assert.ok(cos([d.x - c1.x, d.z - c1.z], right) > 0.999 && Math.hypot(d.x - c1.x, d.z - c1.z) > 1.5, `العصا إلى اليمين لا تمشي جانبًا: ${JSON.stringify({ c1, d, right })}`);
+      assert.ok(Math.abs(d.yaw - c0.yaw) < 1e-9 && d.head === 0, 'العصا الجانبية أدارت النظر');
+      // إلى خط البداية بالعصا: لا مشي موجّه، والكاميرا لا تتحرك وحدها عند الوصول. ويقف من يدفع العصا
+      await D.act('انوِ العمرة');
+      await D.act('لبّيك');
+      const stone = toWorld(KAABA.lx / 2, KAABA.lz / 2);
+      await page.evaluate((phi) => {
+        const { player, step } = window.__umrah;
+        // على 14 م قبل خط الحجر الأسود، متجهًا عكس عقارب الساعة (مماس الدائرة)
+        player.teleport(Math.cos(phi) * 14, -Math.sin(phi) * 14, -Math.sin(phi), -Math.cos(phi));
+        step(1 / 30);
+      }, Math.atan2(-stone[1], stone[0]) - 0.25);
+      const e = await st();
+      await stick(0, 1);
+      const n = await page.evaluate(() => {
+        let n = 0;
+        while (!window.__umrah.hud.model.action.enabled && n++ < 300) window.__umrah.step(1 / 30);
+        for (let i = 0; i < 60; i++) window.__umrah.step(1 / 30);
+        return n;
+      });
+      const f = await st();
+      await release();
+      assert.ok(n < 300 && f.action.label.includes('أشِر'), 'لم يصل إلى خط البداية بالعصا');
+      assert.ok(f.speed < 0.1, 'لم يقف عند خط البداية والعصا مدفوعة');
+      assert.ok(Math.abs(f.yaw - e.yaw) < 1e-9 && f.head === 0, 'الكاميرا تحركت وحدها عند الوصول');
+      // الطواف: ينظر إلى الكعبة ويدفع العصا إلى اليمين، فيطوف عكس عقارب الساعة والكعبة أمامه، بلا تنبيه عكس
+      await D.act('أشِر');
+      await page.evaluate(() => {
+        const { player, step } = window.__umrah;
+        const p = player.getPos();
+        const k = 20 / Math.hypot(p.x, p.z);
+        player.teleport(p.x * k, p.z * k, -p.x, -p.z);
+        step(1 / 30);
+      });
+      const d0 = await D.dbg();
+      await stick(1, 0);
+      const t = await page.evaluate(() => {
+        const { player, step } = window.__umrah;
+        let worst = 0;
+        for (let i = 0; i < 120; i++) {
+          step(1 / 30);
+          const p = player.getPos();
+          const off = Math.atan2(Math.sin(player.headingYaw() - Math.atan2(p.x, p.z)), Math.cos(player.headingYaw() - Math.atan2(p.x, p.z)));
+          worst = Math.max(worst, Math.abs(off));
+        }
+        return { worst };
+      });
+      await release();
+      const d1 = await D.dbg();
+      assert.ok(d1.T.cum - d0.T.cum > 0.35, `الطواف بالعصا الجانبية تقدّم ${(d1.T.cum - d0.T.cum).toFixed(2)} راديان`);
+      assert.equal(d1.stats.wrong - d0.stats.wrong, 0, 'تنبيه عكس والطواف صحيح');
+      assert.ok(t.worst < 0.7, `الكعبة خرجت من النظر (${t.worst.toFixed(2)} راديان)`);
+      // «مشي مستمر» في النمط البسيط: يؤدي العمرة كلها، ويعود النظر اتجاهًا واحدًا كلما انتظر
+      await page.tap('#autoWalkBtn');
+      const j = await journey(page);
+      assert.equal(j.last.stage, 'done', `لم تكتمل العمرة: ${j.steps.join(' ← ')} ${JSON.stringify(j.last.diag)}`);
+      assert.deepEqual(j.offs, [], 'المشي المستمر أُطفئ وحده');
+      const s = j.last.stats;
+      assert.deepEqual([j.last.valid, s.hijr, s.wrong - d1.stats.wrong, s.invalid], [7, 0, 0, 0], 'عمرة المشي المستمر في النمط البسيط ليست تامة');
+      assert.equal(await page.evaluate(() => window.__umrah.player.head), 0, 'التفات الرأس باقٍ بعد «مشي مستمر» في النمط البسيط');
+      assert.deepEqual(errors, [], 'أخطاء في وحدة التحكم');
+    } finally {
+      await browser.close();
+    }
+  });
 
   test('العمرة بمشي مستمر: من الإحرام إلى الملخص، وفي كل منسك عند موضعه', async () => {
     const { browser, page, errors, driver: D } = await openPage('mobile');

@@ -16,6 +16,7 @@ var CARDBOARD_FOV = 75; // زاوية الرؤية الرأسية لكل عين
 // الجوال: اتجاه السير (player.yaw) واتجاه النظر (player.yaw + player.head) مستقلان:
 //   العصا وسهما الدوران يغيّران اتجاه السير، والنظر يبقى على حاله. واللمس (السحب) يغيّر النظر، والسير على حاله.
 //   ✓ (m.centerLook) يعيد النظر إلى اتجاه السير، وفي «مشي مستمر» إلى النظر المناسب للمنسك
+var SIMPLE_STRAFE_DEAD = 0.15; // النمط البسيط: ميل جانبي أصغر من هذا لا يمشي جانبًا
 var LOOK_CENTER_RATE = 8; // سرعة عودة النظرة بعد ✓ (لكل ثانية)
 var BODY_TURN_RATE = 6; // سرعة أخذ اتجاه السير اتجاهَ مسار المنسك (لكل ثانية)
 var STEER_RATE = 2; // راديان في الثانية والعصا إلى أقصى اليمين أو اليسار
@@ -85,6 +86,7 @@ function createModes({ renderer, scene, camera, player, hud, panels, game, input
     walking: false, // المشي التلقائي في علبة VR
     gyro: false, // الجوال: النظر بتحريك الجوال. اختياري، والسحب هو الافتراضي
     guide: true, // الجوال: المشي الموجّه
+    simple: false, // الجوال: «تمشي حيث تنظر» (نمط بسيط، كألعاب مثل ماين كرافت): اتجاه واحد للسير والنظر
     autoWalk: false, // الجوال: «مشي مستمر»
     guideDir: null, // اتجاه المشي الموجّه في آخر إطار (للاختبار)
     gaze: { id: null, t: 0, consumed: false },
@@ -207,6 +209,14 @@ function createModes({ renderer, scene, camera, player, hud, panels, game, input
     m.guide = on;
     guide.reset();
   };
+  // النمط البسيط: اتجاه السير هو اتجاه النظر. يُطوى التفات الرأس في الجسم، فلا يتغير ما يُرى عند التبديل
+  m.setSimple = (on) => {
+    m.simple = on;
+    if (on && player.look === "mouse") (player.yaw += player.head), (player.head = 0);
+    assist.centering = false;
+    guide.reset();
+    document.body.classList.toggle("simple-ctl", on);
+  };
   m.setAutoWalk = (on) => {
     if (m.autoWalk === on) return;
     m.autoWalk = on;
@@ -300,7 +310,8 @@ function createModes({ renderer, scene, camera, player, hud, panels, game, input
       const dragged = player.enabled && (mode !== "cardboard" || player.look === "mouse") && (dy !== 0 || dp !== 0);
       if (dragged) {
         // في الجوال: السحب يغيّر اتجاه النظر وحده، واتجاه السير على حاله
-        if (mode === "mobile" && player.look === "mouse") player.turnHead(dy);
+        // وفي النمط البسيط يدير النظر والسير معًا، إلا و«مشي مستمر» يمشي بك: فالسير له، والسحب للنظر
+        if (mode === "mobile" && player.look === "mouse" && (!m.simple || assist.autoMoving)) player.turnHead(dy);
         else player.yaw += dy;
         if (player.look === "mouse") player.pitch = Math.max(-1.25, Math.min(1.1, player.pitch + dp));
       }
@@ -360,7 +371,8 @@ function createModes({ renderer, scene, camera, player, hud, panels, game, input
     (a.px = here.x), (a.pz = here.z);
     if (game.stage === "done") m.setAutoWalk(false);
     // من وصل بالعصا إلى موضع منسك: اتجاه سيره ونظره إلى ما يستقبله المنسك (الحجر الأسود، أو الكعبة)، كالمشي المستمر
-    if (lit && a.stick && m.guide && headLook) faceRite();
+    // (لا في النمط البسيط: الكاميرا فيه لا تتحرك إلا بإصبع اللاعب)
+    if (lit && a.stick && m.guide && !m.simple && headLook) faceRite();
     // من يدفع العصا يقف عند ما يحتاج منسكًا حتى يرفع إبهامه، فلا يتجاوز الهدف ولا يرجع قبل أن يقرأ
     // (إلا إن تغيّر المنسك بضغطته هو الزرَّ الذهبي والإبهام على العصا: يكمل)
     const stick = fwd > 0.08;
@@ -389,7 +401,8 @@ function createModes({ renderer, scene, camera, player, hud, panels, game, input
     if (Math.abs(adjust) > 0.15) a.adjusted = true;
     let dir = null;
     // «مشي مستمر» على مسار المنسك دائمًا، ولو أُطفئ المشي الموجّه، ومن أفضل موضع له ما لم يعدّل اللاعب
-    if ((m.guide || auto) && pushing && player.enabled) {
+    // والنمط البسيط بلا مشي موجّه: العصا تمشي حيث تنظر، كما ترى
+    if (((m.guide && !m.simple) || auto) && pushing && player.enabled) {
       const p = player.getPos();
       const h = headLook ? player.yaw : player.headingYaw();
       // أفضل موضع: للمشي المستمر في كل منسك، وللعصا في السعي (الذاهب غربي الحاجز والعائد شرقيه، لا عكس الناس)
@@ -404,6 +417,7 @@ function createModes({ renderer, scene, camera, player, hud, panels, game, input
     if (autoMoving) fwd = Math.max(fwd, 1);
     const moving = Math.abs(fwd) > 0.08;
     autoWalkState(dt, autoMoving, on);
+    if (m.simple && headLook && player.enabled && !dir) return simpleWalk(dt, fwd, side, moving);
     if (!headLook || !player.enabled) {
       // النظر بتحريك الجوال: السهمان يديران اللاعب كله، والمشي باتجاه النظر (وعلى مسار المنسك في المشي الموجّه والمستمر)
       if (player.enabled && a.turnVel) player.yaw += a.turnVel * dt;
@@ -476,6 +490,28 @@ function createModes({ renderer, scene, camera, player, hud, panels, game, input
     walkStrip.update(dt, a.clock - a.turnedT < WALK_STRIP.show || (!dir && Math.abs(player.head) > 0.06));
     // على المسار: التعديل ميل جانبي بالحركة. وبلا مسار: دوران لاتجاه السير، فلا مشي جانبي
     return { fwd, dir, strafe: dir ? adjust : 0 };
+  }
+  // النمط البسيط («تمشي حيث تنظر»): السحب يدير اللاعب كله، والعصا إلى الأمام والخلف تمشي حيث ينظر، وإلى الجانبين تمشي جانبًا.
+  // لا سهمان ولا ✓، والكاميرا لا تتحرك وحدها. إلا «مشي مستمر»: يمشي بك المسار ويدير نظرك معه، وعند الوصول ينظر إلى ما يستقبله المنسك
+  function simpleWalk(dt, fwd, side, moving) {
+    const a = assist;
+    a.routeYaw = null;
+    a.centering = false;
+    // بعد وصول «مشي مستمر»: النظر إلى الحجر الأسود أو الكعبة بهدوء، ثم يُطوى في الجسم
+    if (a.faceTo && !moving) {
+      const p = player.getPos();
+      const diff = ll(Math.atan2(-(a.faceTo[0] - p.x), -(a.faceTo[1] - p.z)) - player.yaw - player.head);
+      player.turnHead(Math.max(-VIEW_MAX * dt, Math.min(VIEW_MAX * dt, diff * Math.min(1, dt * VIEW_EASE))));
+      if (Math.abs(diff) < 0.02) a.faceTo = null;
+    } else if (moving) a.faceTo = null;
+    // اتجاه واحد: التفات الرأس (من «مشي مستمر» أو من النمط الآخر) يصير اتجاه الجسم، وما يُرى لا يتغير
+    if (player.head) (player.yaw += player.head), (player.head = 0);
+    if (a.lookOff) (a.lookOff = false), document.body.classList.remove("look-off");
+    if (a.lookBack) (a.lookBack = false), document.body.classList.remove("look-back");
+    walkStrip.update(dt, false);
+    // ميل جانبي صغير جدًّا لا يمشي جانبًا: المشي المستقيم لا يحتاج إبهامًا دقيقًا
+    const strafe = Math.abs(side) < SIMPLE_STRAFE_DEAD ? 0 : side;
+    return { fwd, dir: null, strafe };
   }
   // عند موضع المنسك: اتجاه السير إلى ما يستقبله (الحجر الأسود، أو الكعبة) فلا يبدأ الطواف بعده معكوسًا، والنظر إليه بهدوء
   function faceRite() {
