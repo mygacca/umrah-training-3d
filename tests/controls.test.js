@@ -115,6 +115,8 @@ describe('التحكم في الجوال', { timeout: 10 * 60 * 1000 }, () => {
       for (let i = 0; i < 30; i++) step(1 / 30);
       return y - player.yaw;
     });
+    // يرفع إبهامه قبل القراءات التالية، فلا تدير الإطارات الحقيقية بينها شيئًا
+    await release();
     const b = await state();
     assert.ok(Math.abs(turned - STEER_RATE) < 0.12, `دار ${turned.toFixed(2)} راديان في ثانية`);
     assert.ok(Math.abs(a.yaw - b.yaw - STEER_RATE) < 0.5, `دار ${(a.yaw - b.yaw).toFixed(2)} راديان في ثانية`);
@@ -126,8 +128,7 @@ describe('التحكم في الجوال', { timeout: 10 * 60 * 1000 }, () => {
     assert.ok(Math.abs(hint.pointer - b.head) < 0.02 && hint.pointer > 1.5, `مؤشر اتجاه السير ${hint.pointer}`);
     assert.equal(await lookOff(), true, '✓ لم يمتلئ واتجاه السير يخالف النظر');
     // إلى الأمام واليسار: يمشي ويدور يسارًا، والنظر على حاله
-    await touch('touchMove', thumbAt(-0.7, 0.7));
-    await D.frames(1);
+    await stick(-0.7, 0.7);
     await steps(30);
     const c = await state();
     await release();
