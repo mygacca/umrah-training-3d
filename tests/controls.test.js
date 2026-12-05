@@ -108,9 +108,16 @@ describe('التحكم في الجوال', { timeout: 10 * 60 * 1000 }, () => {
     assert.equal((await walkHint()).strip, false, 'شريط الأرض ظاهر والنظر إلى اتجاه السير');
     await stick(1, 0);
     const a = await state();
-    await steps(30); // ثانية
+    // الدوران في ثانية بزمن الإطارات وحده: يُقاس في تقييم واحد، فلا إطار حقيقي بين القراءتين (كان يزيد الدوران تحت الضغط)
+    const turned = await page.evaluate(() => {
+      const { player, step } = window.__umrah;
+      const y = player.yaw;
+      for (let i = 0; i < 30; i++) step(1 / 30);
+      return y - player.yaw;
+    });
     const b = await state();
-    assert.ok(Math.abs(a.yaw - b.yaw - STEER_RATE) < 0.12, `دار ${(a.yaw - b.yaw).toFixed(2)} راديان في ثانية`);
+    assert.ok(Math.abs(turned - STEER_RATE) < 0.12, `دار ${turned.toFixed(2)} راديان في ثانية`);
+    assert.ok(Math.abs(a.yaw - b.yaw - STEER_RATE) < 0.5, `دار ${(a.yaw - b.yaw).toFixed(2)} راديان في ثانية`);
     assert.ok(Math.hypot(b.x - a.x, b.z - a.z) < 0.05, 'تحرّك وهو يدور في مكانه');
     assert.ok(Math.abs(wrap(b.view - a.view)) < 1e-6, 'العصا غيّرت اتجاه النظر');
     // ما يُري اتجاه السير: شريط الأسهم على الأرض، والمؤشر داخل ✓ (السير عن يمين النظر)
