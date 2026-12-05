@@ -76,6 +76,25 @@ document.querySelectorAll("[data-quality]").forEach((b) =>
   }),
 );
 markChoice("data-quality", quality.choice);
+// سرعة الالتفات بالسحب (اللمس والفأرة): مضاعف لسرعة السحب في 05-input.js. يختارها المستخدم وتُحفظ
+var LOOK_SPEEDS = [0.6, 1, 1.5, 2.2];
+function setLookSpeed(v) {
+  input.pointer.sensitivity = v;
+  markChoice("data-look-speed", String(v));
+  try {
+    localStorage.setItem("umrah.lookSpeed", String(v));
+  } catch {}
+}
+document.querySelectorAll("[data-look-speed]").forEach((b) => b.addEventListener("click", () => setLookSpeed(+b.dataset.lookSpeed)));
+setLookSpeed(
+  (() => {
+    try {
+      const v = +localStorage.getItem("umrah.lookSpeed");
+      if (LOOK_SPEEDS.includes(v)) return v;
+    } catch {}
+    return 1;
+  })(),
+);
 // كثافة الحشود: يختارها المستخدم، ولا تتجاوز ما يسمح به مستوى الجودة
 function setDensity(v) {
   world.crowds.setDensity(v);

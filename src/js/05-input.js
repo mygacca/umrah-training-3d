@@ -23,7 +23,8 @@ function createKeyboard() {
 function createPointer(canvas) {
   const active = new Map();
   // claim(e): يأخذ اللمسة غيرُ السحب (عصا المشي العائمة في الجوال) إن أعاد true
-  const p = { enabled: false, dragYaw: 0, dragPitch: 0, onTap: null, claim: null };
+  // sensitivity: سرعة الالتفات بالسحب، يختارها المستخدم من القائمة (LOOK_SPEEDS في 11-main.js)
+  const p = { enabled: false, dragYaw: 0, dragPitch: 0, onTap: null, claim: null, sensitivity: 1 };
   canvas.addEventListener("pointerdown", (e) => {
     if (!p.enabled) return;
     if (p.claim && p.claim(e)) return;
@@ -34,7 +35,7 @@ function createPointer(canvas) {
   canvas.addEventListener("pointermove", (e) => {
     const s = active.get(e.pointerId);
     if (!s) return;
-    const k = s.touch ? 0.0058 : 0.0034;
+    const k = (s.touch ? 0.0058 : 0.0034) * p.sensitivity; // راديان لكل بكسل
     const dx = e.clientX - s.x;
     const dy = e.clientY - s.y;
     p.dragYaw -= dx * k;

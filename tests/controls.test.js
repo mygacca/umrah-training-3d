@@ -185,6 +185,30 @@ describe('التحكم في الجوال', { timeout: 10 * 60 * 1000 }, () => {
     assert.equal(await page.locator('#lookTrack').count(), 0, 'شريط زاوية النظر ما زال في الصفحة');
   });
 
+  test('سرعة الالتفات بالسحب من القائمة: السحب نفسه يلتفت أكثر أو أقل، وتُحفظ', async () => {
+    await pose(-30, 30, 1, 0);
+    const speed = async (v) => {
+      await page.tap('#menuBtn');
+      await page.tap(`#menu button[data-look-speed="${v}"]`);
+      const pressed = await page.getAttribute(`#menu button[data-look-speed="${v}"]`, 'aria-pressed');
+      await page.tap('#menuClose');
+      return pressed;
+    };
+    // الافتراضي «متوسطة»: سحب 0.4 راديان بالسرعة الأصلية
+    assert.equal(await page.getAttribute('#menu button[data-look-speed="1"]', 'aria-pressed'), 'true', 'الافتراضي ليس «متوسطة»');
+    for (const [v, label] of [[1.5, 'سريعة'], [0.6, 'بطيئة'], [2.2, 'أسرع']]) {
+      assert.equal(await speed(v), 'true', `«${label}» لم تُختر`);
+      const a = await state();
+      await look(0.4); // السحب نفسه بالبكسل في كل مرة
+      await release();
+      const b = await state();
+      assert.ok(Math.abs(b.head - a.head - 0.4 * v) < 0.03, `«${label}»: التفت ${(b.head - a.head).toFixed(2)} لا ${(0.4 * v).toFixed(2)}`);
+      assert.equal(await page.evaluate(() => localStorage.getItem('umrah.lookSpeed')), String(v), `«${label}» لم تُحفظ`);
+    }
+    await speed(1);
+    await centerLook();
+  });
+
   test('ماشيًا بإصبعين: السحب والإبهام على العصا، والطريق لا يتغير، ولو التفت إلى الخلف', async () => {
     await pose(-36, 30, 1, 0);
     await stick(0, 1);
