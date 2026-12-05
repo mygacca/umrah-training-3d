@@ -238,6 +238,10 @@ body.look-off #lookReset { background: var(--gold); color: var(--deep); }
 body.look-back #lookReset { animation: lookBack 0.9s ease-in-out infinite; }
 @keyframes lookBack { 50% { box-shadow: 0 0 0 7px rgba(240, 201, 106, 0.45); } }
 body.gyro-look #lookReset { display: none; }
+/* «تمشي حيث تنظر» (نمط بسيط): لا سهمان ولا ✓، والشرح بحسب النمط */
+body.simple-ctl .turns,
+body.simple-ctl .ctl-full { display: none !important; }
+body:not(.simple-ctl) .ctl-simple { display: none !important; }
 #jogBtn, #autoWalkBtn {
   height: 46px;
   padding: 0 18px;

@@ -196,6 +196,10 @@ syncOpt("gyro", modes.gyro);
 syncOpt("guide", modes.guide);
 bindOpt("gyro", (on) => (modes.setGyro(on), saveFlag("umrah.gyro", on), document.body.classList.toggle("gyro-look", on)));
 bindOpt("guide", (on) => (modes.setGuide(on), saveFlag("umrah.guide", on)));
+// «تمشي حيث تنظر»: نمط بسيط اختياري، اتجاه واحد للسير والنظر (06-guide.js لا يوجّه فيه إلا «مشي مستمر»)
+modes.setSimple(savedFlag("umrah.simple", false));
+syncOpt("simple", modes.simple);
+bindOpt("simple", (on) => (modes.setSimple(on), saveFlag("umrah.simple", on)));
 // «تعلّم سريع» (09-fast.js): زر في البطاقة يمشي الأشواط والمسافات الطويلة
 fast.enabled = savedFlag("umrah.fast", false);
 syncOpt("fast", fast.enabled);
